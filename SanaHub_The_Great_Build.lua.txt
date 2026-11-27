@@ -1,0 +1,346 @@
+-- ==================== SanaHub 👑 Gui 5 Initialization ====================
+local UI = loadstring(game:HttpGet("https://raw.githubusercontent.com/ValueHat-Script/Valuehat-script/refs/heads/main/ValueHatGui5.lua"))().Init("SanaHub The Great")
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+local LocalPlayer = Players.LocalPlayer
+
+local autoBlockLeverEnabled = false
+local autoRingEnabled = false
+local isRunningAutoRing = false
+
+-- ==================== Get Target CFrame Helper ====================
+local function getTargetCFrame(obj)
+    if not obj then return nil end
+
+    if obj:IsA("BasePart") then
+        return obj.CFrame
+    elseif obj:IsA("Model") or obj:IsA("WorldModel") then
+        if obj.PrimaryPart then
+            return obj.PrimaryPart.CFrame
+        end
+        local part = obj:FindFirstChildWhichIsA("BasePart", true)
+        return part and part.CFrame or obj:GetPivot()
+    else
+        local part = obj:FindFirstChildWhichIsA("BasePart", true)
+        if part then
+            return part.CFrame
+        end
+    end
+
+    return nil
+end
+
+-- ==================== Get Character Root Helper ====================
+local function getCharacterRoot()
+    local charactersFolder = Workspace:FindFirstChild("Characters")
+    local myName = LocalPlayer.Name
+    local myCharModel = (charactersFolder and charactersFolder:FindFirstChild(myName)) or LocalPlayer.Character
+
+    if not myCharModel then return nil, nil, nil end
+
+    local humanoid = myCharModel:FindFirstChildOfClass("Humanoid")
+    local root = myCharModel:FindFirstChild("HumanoidRootPart")
+        or (myCharModel:IsA("Model") and myCharModel.PrimaryPart)
+        or myCharModel:FindFirstChildWhichIsA("BasePart", true)
+
+    return myCharModel, root, humanoid
+end
+
+-- ==================== Character Teleport Helper ====================
+local function teleportMyCharacterTo(cf)
+    if not cf then return false end
+
+    local ok, err = pcall(function()
+        local myCharModel, root, humanoid = getCharacterRoot()
+
+        if not myCharModel then
+            warn("[Teleport] Character model not found: " .. tostring(LocalPlayer.Name))
+            return
+        end
+
+        if humanoid and humanoid.Sit then
+            humanoid.Sit = false
+            task.wait()
+        end
+
+        for _, part in ipairs(myCharModel:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.AssemblyLinearVelocity = Vector3.zero
+                part.AssemblyAngularVelocity = Vector3.zero
+            end
+        end
+
+        if myCharModel:IsA("Model") then
+            myCharModel:PivotTo(cf)
+        end
+
+        if root then
+            root.CFrame = cf
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
+
+    if not ok then
+        warn("[Teleport] Teleport error: " .. tostring(err))
+        return false
+    end
+
+    return true
+end
+
+-- ==================== Continuous Tween Movement (Auto Ring) ====================
+local RING_TWEEN_SPEED = 220
+local RING_MIN_TIME = 0.15
+local RING_MAX_TIME = 2.0
+local RING_STEP_DELAY = 0
+local RING_LOOP_DELAY = 0
+
+local function tweenCharacterTo(targetCF)
+    if not targetCF then return false end
+
+    local ok, err = pcall(function()
+        local myCharModel, root, humanoid = getCharacterRoot()
+
+        if not myCharModel or not root then
+            warn("[Tween] Character or Root part not found")
+            return
+        end
+
+        if humanoid and humanoid.Sit then
+            humanoid.Sit = false
+            task.wait()
+        end
+
+        local distance = (root.Position - targetCF.Position).Magnitude
+        local duration = math.clamp(distance / math.max(RING_TWEEN_SPEED, 1), RING_MIN_TIME, RING_MAX_TIME)
+        local oldAnchored = root.Anchored
+        root.Anchored = false
+
+        for _, part in ipairs(myCharModel:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.AssemblyLinearVelocity = Vector3.zero
+                part.AssemblyAngularVelocity = Vector3.zero
+            end
+        end
+
+        local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+        local tween = TweenService:Create(root, tweenInfo, { CFrame = targetCF })
+        local finished = false
+
+        tween.Completed:Connect(function()
+            finished = true
+        end)
+
+        tween:Play()
+
+        while not finished do
+            if not autoRingEnabled then
+                tween:Cancel()
+                break
+            end
+            task.wait()
+        end
+
+        root.Anchored = oldAnchored
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end)
+
+    if not ok then
+        warn("[Tween] Movement error: " .. tostring(err))
+        return false
+    end
+
+    return true
+end
+
+-- ==================== Complete Obby Sequence ====================
+local function completeObby()
+    task.spawn(function()
+        pcall(function()
+            local activitiesTest = Workspace:FindFirstChild("ActivitiesTest")
+            if not activitiesTest then
+                warn("[Complete Obby] workspace.ActivitiesTest not found")
+                return
+            end
+
+            local obbyFolder = activitiesTest:FindFirstChild("Obby")
+            local steps = {
+                { label = "1/5 ObbyStart", obj = obbyFolder and obbyFolder:FindFirstChild("ObbyStart"), required = true },
+                { label = "2/5 Checkpoint1", obj = activitiesTest:FindFirstChild("Checkpoint1"), required = false },
+                { label = "3/5 Checkpoint2", obj = activitiesTest:FindFirstChild("Checkpoint2"), required = false },
+                { label = "4/5 Checkpoint3", obj = activitiesTest:FindFirstChild("Checkpoint3"), required = false },
+                { label = "5/5 ObbyFinish", obj = activitiesTest:FindFirstChild("ObbyFinish"), required = true },
+            }
+
+            for _, step in ipairs(steps) do
+                local targetCFrame = getTargetCFrame(step.obj)
+
+                if targetCFrame then
+                    teleportMyCharacterTo(targetCFrame + Vector3.new(0, 3, 0))
+                    print("[Complete Obby] Teleported to " .. step.label)
+                    task.wait(0.25)
+                elseif step.required then
+                    warn("[Complete Obby] Required node not found: " .. step.label)
+                    return
+                else
+                    warn("[Complete Obby] Skipping missing node: " .. step.label)
+                end
+            end
+        end)
+    end)
+end
+
+-- ==================== Auto Block Lever Loop ====================
+local function triggerBlockLever()
+    pcall(function()
+        local hubLever = Workspace:FindFirstChild("HubLever")
+        local baseDark = hubLever and hubLever:FindFirstChild("Base_Dark")
+        local prompt = baseDark and (
+            baseDark:FindFirstChildOfClass("ProximityPrompt")
+            or baseDark:FindFirstChild("ProximityPrompt")
+        )
+
+        if prompt and prompt:IsA("ProximityPrompt") then
+            if fireproximityprompt then
+                fireproximityprompt(prompt)
+            else
+                prompt:InputHoldBegin()
+                task.wait(prompt.HoldDuration or 0)
+                prompt:InputHoldEnd()
+            end
+        end
+    end)
+end
+
+task.spawn(function()
+    while true do
+        if autoBlockLeverEnabled then
+            triggerBlockLever()
+            task.wait(0.3)
+        else
+            task.wait(0.2)
+        end
+    end
+end)
+
+-- ==================== Auto Ring Sequence ====================
+local function findRing(parent, name)
+    return parent:FindFirstChild(name) or parent:FindFirstChild(name, true)
+end
+
+local function runAutoRingOnce()
+    if isRunningAutoRing then return end
+    isRunningAutoRing = true
+
+    local ok, err = pcall(function()
+        local activitiesTest = Workspace:FindFirstChild("ActivitiesTest")
+        if not activitiesTest then
+            warn("[Auto Ring] workspace.ActivitiesTest not found")
+            return
+        end
+
+        local flightTrial = activitiesTest:FindFirstChild("FlightTrial")
+        if not flightTrial then
+            warn("[Auto Ring] FlightTrial not found")
+            return
+        end
+
+        local flightRings = flightTrial:FindFirstChild("FlightRings")
+        if not flightRings then
+            warn("[Auto Ring] FlightRings not found")
+            return
+        end
+
+        local ringSequence = {}
+        local startRing = findRing(flightRings, "FlightRingStart")
+
+        if startRing then
+            table.insert(ringSequence, { name = "FlightRingStart", obj = startRing })
+        else
+            warn("[Auto Ring] FlightRingStart not found")
+        end
+
+        for i = 1, 14 do
+            if not autoRingEnabled then break end
+
+            local ringName = "FlightRing" .. tostring(i)
+            local ringObj = findRing(flightRings, ringName)
+
+            if ringObj then
+                table.insert(ringSequence, { name = ringName, obj = ringObj })
+            else
+                warn("[Auto Ring] " .. ringName .. " not found")
+            end
+        end
+
+        local finishRing = findRing(flightRings, "FlightRingFinish")
+        if finishRing then
+            table.insert(ringSequence, { name = "FlightRingFinish", obj = finishRing })
+        else
+            warn("[Auto Ring] FlightRingFinish not found")
+        end
+
+        print("[Auto Ring] Total rings collected: " .. tostring(#ringSequence))
+        if #ringSequence == 0 then return end
+
+        for idx, item in ipairs(ringSequence) do
+            if not autoRingEnabled then break end
+
+            local cf = getTargetCFrame(item.obj)
+            if cf then
+                tweenCharacterTo(cf)
+                print(string.format("[Auto Ring] (%d/%d) Reached %s", idx, #ringSequence, item.name))
+
+                if RING_STEP_DELAY > 0 then
+                    task.wait(RING_STEP_DELAY)
+                end
+            else
+                warn("[Auto Ring] Could not get position: " .. item.name)
+            end
+        end
+    end)
+
+    if not ok then
+        warn("[Auto Ring] Execution error: " .. tostring(err))
+    end
+
+    isRunningAutoRing = false
+end
+
+task.spawn(function()
+    while true do
+        if autoRingEnabled and not isRunningAutoRing then
+            runAutoRingOnce()
+
+            if RING_LOOP_DELAY > 0 then
+                task.wait(RING_LOOP_DELAY)
+            else
+                task.wait()
+            end
+        else
+            task.wait(0.1)
+        end
+    end
+end)
+
+-- ==================== UI Configuration ====================
+local function onAutoBlockLeverToggle(enabled)
+    autoBlockLeverEnabled = enabled
+    print(enabled and "[Auto Block Lever] Enabled" or "[Auto Block Lever] Disabled")
+end
+
+local function onAutoRingToggle(enabled)
+    autoRingEnabled = enabled
+    print(enabled and "[Auto Ring] Enabled" or "[Auto Ring] Disabled")
+end
+
+UI:Button("CompleteObbyBtn", "Complete Obby", completeObby)
+UI:Toggle("AutoBlockLeverToggle", "Auto Block Lever", onAutoBlockLeverToggle)
+UI:Toggle("AutoRingToggle", "Auto Ring", onAutoRingToggle)
+UI:Status("Status", "Tik Tok: SanaHub 👑")
+
+print("[SanaHub The Great] Complete Obby, Auto Block Lever & Auto Ring loaded!")
